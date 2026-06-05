@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/components/layout.tsx","./src/components/protectedroute.tsx","./src/lib/api.ts","./src/lib/endpoints.ts","./src/lib/queryclient.ts","./src/pages/dashboard.tsx","./src/pages/devices.tsx","./src/pages/login.tsx","./src/pages/students.tsx","./src/stores/auth.ts"],"errors":true,"version":"5.9.3"}
