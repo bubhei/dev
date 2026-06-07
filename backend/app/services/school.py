@@ -14,7 +14,12 @@ async def create_school(db: AsyncSession, data: SchoolCreate) -> School:
     existing = await db.scalar(select(School).where(School.subdomain == data.subdomain))
     if existing is not None:
         raise ConflictError(f"Subdomain '{data.subdomain}' is already taken")
-    school = School(name=data.name, subdomain=data.subdomain, timezone=data.timezone)
+    school = School(
+        name=data.name,
+        subdomain=data.subdomain,
+        timezone=data.timezone,
+        level_id=getattr(data, "level_id", None),
+    )
     db.add(school)
     try:
         await db.flush()
