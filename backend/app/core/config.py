@@ -28,14 +28,23 @@ class Settings(BaseSettings):
 
     # ---- Security ----
     SECRET_KEY: str = "change-me"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
-    REFRESH_TOKEN_EXPIRE_DAYS: int = 14
-    PASSWORD_RESET_EXPIRE_MINUTES: int = 30
-    JWT_ALGORITHM: str = "HS256"
     BIOMETRIC_KEK: str = "change-me-base64-32-byte-key"
 
     # Base URL of the frontend, used to build links in transactional emails.
     FRONTEND_URL: str = "http://localhost:5173"
+
+    # ---- Keycloak (OIDC) ----
+    # External URL — used as the expected `iss` claim in tokens (must match what KC puts in tokens).
+    KEYCLOAK_URL: str = "http://localhost:8080"
+    # Internal URL — used by the backend to reach KC for JWKS fetching and Admin API.
+    # Set to http://keycloak:8080 when running inside Docker Compose.
+    KEYCLOAK_INTERNAL_URL: str = ""  # defaults to KEYCLOAK_URL when blank
+    KEYCLOAK_REALM: str = "bioattend"
+    # Client ID used by the platform admin SPA (super-admin login)
+    KEYCLOAK_PLATFORM_CLIENT_ID: str = "bioattend-platform"
+    # KC Admin REST API credentials (service account or admin user)
+    KC_ADMIN_USER: str = "admin"
+    KC_ADMIN_PASSWORD: str = "change-me-kc-admin"
 
     # ---- Database ----
     POSTGRES_USER: str = "bioattend"  # owner / admin role
@@ -49,7 +58,8 @@ class Settings(BaseSettings):
 
     # ---- Bootstrap super admin (created by the seed if absent) ----
     SUPERADMIN_EMAIL: str = "admin@bioattend.io"
-    SUPERADMIN_PASSWORD: str = "ChangeMe123!"
+    # Set this to the KC user ID after first KC login to persist the link.
+    SUPERADMIN_KEYCLOAK_ID: str = ""
 
     # ---- Redis ----
     REDIS_HOST: str = "localhost"
@@ -127,6 +137,26 @@ class Settings(BaseSettings):
     @property
     def redis_url(self) -> str:
         return f"redis://{self.REDIS_HOST}:{self.REDIS_PORT}/0"
+
+    @property
+    def _kc_internal(self) -> str:
+        return self.KEYCLOAK_INTERNAL_URL.rstrip("/") or self.KEYCLOAK_URL.rstrip("/")
+
+    @property
+    def keycloak_jwks_uri(self) -> str:
+        return f"{self._kc_internal}/realms/{self.KEYCLOAK_REALM}/protocol/openid-connect/certs"
+
+    @property
+    def keycloak_issuer(self) -> str:
+        return f"{self.KEYCLOAK_URL.rstrip('/')}/realms/{self.KEYCLOAK_REALM}"
+
+    @property
+    def keycloak_admin_token_url(self) -> str:
+        return f"{self._kc_internal}/realms/master/protocol/openid-connect/token"
+
+    @property
+    def keycloak_admin_base_url(self) -> str:
+        return f"{self._kc_internal}/admin/realms/{self.KEYCLOAK_REALM}"
 
 
 @lru_cache

@@ -1,0 +1,44 @@
+/* BioAttend Keycloak login theme — dynamic branding via KC client attributes.
+   Primary/secondary colors are set via CSS variables injected from the
+   client's login_theme_color attribute (populated by the onboarding service). */
+
+:root {
+  --kc-brand-primary:   var(--client-primary-color, #4f46e5);
+  --kc-brand-secondary: var(--client-secondary-color, #818cf8);
+  --kc-brand-text:      #ffffff;
+}
+
+#kc-header {
+  background: linear-gradient(135deg, var(--kc-brand-primary) 0%, var(--kc-brand-secondary) 100%);
+}
+
+.login-pf body {
+  background: #f1f5f9;
+}
+
+#kc-header-wrapper {
+  padding: 1.5rem 2rem;
+}
+
+/* Client logo rendered by a KC login FTL customisation */
+.bioattend-logo {
+  max-height: 48px;
+  max-width: 200px;
+  object-fit: contain;
+}
+
+.pf-c-button.pf-m-primary,
+#kc-login {
+  background-color: var(--kc-brand-primary) !important;
+  border-color: var(--kc-brand-primary) !important;
+}
+
+.pf-c-button.pf-m-primary:hover,
+#kc-login:hover {
+  background-color: var(--kc-brand-secondary) !important;
+  border-color: var(--kc-brand-secondary) !important;
+}
+
+a, a:visited {
+  color: var(--kc-brand-primary) !important;
+}

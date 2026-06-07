@@ -19,37 +19,20 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   return config;
 });
 
-// On 401, try a single refresh, then replay the request; otherwise log out.
-let refreshing: Promise<string | null> | null = null;
-
-async function refreshAccessToken(): Promise<string | null> {
-  const { refreshToken } = useAuth.getState();
-  if (!refreshToken) return null;
-  try {
-    const resp = await axios.post(`${baseURL}/auth/refresh`, { refresh_token: refreshToken });
-    const { access_token, refresh_token } = resp.data;
-    useAuth.getState().setTokens(access_token, refresh_token);
-    return access_token;
-  } catch {
-    useAuth.getState().logout();
-    return null;
-  }
-}
-
+// On 401 from a KC-issued token, the token has likely expired.
+// Redirect to the KC login page so the user can re-authenticate.
 api.interceptors.response.use(
   (resp) => resp,
-  async (error: AxiosError) => {
+  (error: AxiosError) => {
     const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
-    const isAuthCall = original?.url?.includes("/auth/");
-    if (error.response?.status === 401 && original && !original._retry && !isAuthCall) {
-      original._retry = true;
-      refreshing ??= refreshAccessToken();
-      const token = await refreshing;
-      refreshing = null;
-      if (token) {
-        original.headers.set("Authorization", `Bearer ${token}`);
-        return api(original);
-      }
+    if (
+      error.response?.status === 401 &&
+      original &&
+      !original._retry &&
+      !original.url?.includes("/auth/")
+    ) {
+      // Clear local tokens; the Login page handles redirect to KC.
+      useAuth.getState().logout();
     }
     return Promise.reject(error);
   },

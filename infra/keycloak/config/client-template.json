@@ -1,0 +1,17 @@
+{
+  "_comment": "Template for per-school Keycloak clients. Replace {{SUBDOMAIN}} and {{REDIRECT_URIS}} before POST-ing to the Admin REST API.",
+  "clientId": "{{SUBDOMAIN}}",
+  "name": "{{SCHOOL_NAME}}",
+  "description": "BioAttend client for school: {{SCHOOL_NAME}}",
+  "enabled": true,
+  "publicClient": true,
+  "standardFlowEnabled": true,
+  "directAccessGrantsEnabled": false,
+  "attributes": {
+    "pkce.code.challenge.method": "S256"
+  },
+  "redirectUris": {{REDIRECT_URIS}},
+  "webOrigins": {{WEB_ORIGINS}},
+  "defaultClientScopes": ["email", "profile", "roles", "bioattend"],
+  "optionalClientScopes": []
+}

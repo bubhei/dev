@@ -1,0 +1,107 @@
+{
+  "realm": "bioattend",
+  "displayName": "BioAttend",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "waitIncrementSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "failureFactor": 5,
+  "passwordPolicy": "length(10) and upperCase(1) and digits(1) and specialChars(1) and notUsername",
+  "accessTokenLifespan": 900,
+  "accessTokenLifespanForImplicitFlow": 900,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "offlineSessionIdleTimeout": 2592000,
+  "roles": {
+    "realm": [
+      { "name": "super_admin", "description": "Platform super administrator" },
+      { "name": "school_admin", "description": "School administrator" },
+      { "name": "principal",   "description": "School principal" },
+      { "name": "teacher",     "description": "Teacher / attendance officer" },
+      { "name": "viewer",      "description": "Read-only viewer" }
+    ]
+  },
+  "clientScopes": [
+    {
+      "name": "bioattend",
+      "description": "BioAttend custom claims",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true" },
+      "protocolMappers": [
+        {
+          "name": "school_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "school_id",
+            "claim.name": "school_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "role_slug",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "role_slug",
+            "claim.name": "role_slug",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "defaultDefaultClientScopes": ["email", "profile", "roles", "bioattend"],
+  "clients": [
+    {
+      "clientId": "bioattend-platform",
+      "name": "BioAttend Platform Admin",
+      "description": "Super-admin SPA client (platform root, no school context)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "redirectUris": [
+        "http://localhost:5173/*",
+        "https://platform.bioattend.io/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173",
+        "https://platform.bioattend.io"
+      ],
+      "defaultClientScopes": ["email", "profile", "roles", "bioattend"]
+    }
+  ],
+  "smtpServer": {
+    "from": "${KC_SMTP_FROM}",
+    "host": "${KC_SMTP_HOST}",
+    "port": "${KC_SMTP_PORT}",
+    "auth": "false",
+    "ssl": "false",
+    "starttls": "false"
+  },
+  "loginTheme": "bioattend",
+  "accountTheme": "keycloak",
+  "adminTheme": "keycloak",
+  "emailTheme": "keycloak",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["en"],
+  "defaultLocale": "en"
+}

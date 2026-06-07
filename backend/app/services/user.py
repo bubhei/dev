@@ -8,23 +8,24 @@ from sqlalchemy import func, nullslast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
-from app.core.security import generate_temp_password, hash_password
 from app.models.rbac import Role
 from app.models.school import School
 from app.models.session import Session
 from app.models.user import SUPER_ADMIN_SLUG, User
 from app.schemas.user import UserCreate, UserUpdate
 from app.services import audit as audit_service
-from app.services.auth import revoke_all_for_user
+from app.services import keycloak_admin as kc
+
+# Access token lifetime proxy for "online/signed-in" detection
+_ACCESS_TOKEN_LIFETIME_MINUTES = 15
+_SESSION_HISTORY_DAYS = 30
+ONLINE_WINDOW_MINUTES = 5
 
 
 async def _resolve_role(db: AsyncSession, slug: str, school_id: uuid.UUID) -> Role | None:
-    """Resolve a role slug within a school: the school's own custom role takes
-    precedence over a global system template of the same slug."""
     return await db.scalar(
         select(Role)
         .where(Role.slug == slug, or_(Role.school_id == school_id, Role.school_id.is_(None)))
-        # school-specific (school_id IS NULL == False) sorts before global (True)
         .order_by(Role.school_id.is_(None))
     )
 
@@ -46,14 +47,40 @@ async def create_user(db: AsyncSession, data: UserCreate, *, school_id: uuid.UUI
     if existing is not None:
         raise ConflictError(f"A user with email '{email}' already exists in this school")
 
+    # Create the Keycloak user; get back the KC sub (user ID)
+    kc_user_id: str | None = None
+    try:
+        from sqlalchemy import select as _sel
+        school = await db.scalar(
+            _sel(School).where(School.id == school_id, School.deleted_at.is_(None))
+        )
+        kc_user_id = await kc.create_user(
+            email=email,
+            full_name=data.full_name,
+            school_id=str(school_id),
+            role_slug=data.role_slug,
+        )
+        await kc.assign_realm_role(kc_user_id, data.role_slug)
+        if school:
+            from app.core.config import settings
+            await kc.send_invite_email(
+                kc_user_id=kc_user_id,
+                client_id=school.subdomain,
+                redirect_uri=f"{settings.FRONTEND_URL}/callback",
+            )
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning(
+            "KC user creation failed for '%s' — DB user created without keycloak_id",
+            email,
+        )
+
     user = User(
         school_id=school_id,
         email=email,
-        hashed_password=hash_password(data.password),
         full_name=data.full_name,
+        keycloak_id=kc_user_id,
     )
-    # Assign the already-loaded role (its permissions were eager-loaded above),
-    # so serializing the response never triggers an async lazy load.
     user.role = role
     db.add(user)
     await db.flush()
@@ -68,9 +95,7 @@ async def update_user(
     school_id: uuid.UUID,
     actor_id: uuid.UUID,
 ) -> User:
-    """Activate/deactivate and/or change a school user's role."""
     if user_id == actor_id:
-        # Prevent self-lockout (deactivating) and self-privilege-changes.
         raise ValidationError("You cannot modify your own account here")
 
     user = await db.scalar(
@@ -90,12 +115,22 @@ async def update_user(
         role = await _resolve_role(db, slug, school_id)
         if role is None:
             raise ValidationError(f"Unknown role '{slug}'")
-        user.role = role  # eager-loaded permissions; safe to serialize
+        user.role = role
 
     if "is_active" in fields and fields["is_active"] is not None:
         user.is_active = fields["is_active"]
-        if not user.is_active:
-            await revoke_all_for_user(db, user.id)  # log the user out everywhere
+        # Mirror activation state in Keycloak
+        if user.keycloak_id:
+            try:
+                if not user.is_active:
+                    await kc.disable_user(user.keycloak_id)
+                else:
+                    await kc.enable_user(user.keycloak_id)
+            except Exception:
+                import logging
+                logging.getLogger(__name__).warning(
+                    "Failed to sync active state for KC user %s", user.keycloak_id
+                )
 
     await db.flush()
     await audit_service.record(
@@ -107,10 +142,9 @@ async def update_user(
 async def reset_password(
     db: AsyncSession, user_id: uuid.UUID, *, school_id: uuid.UUID
 ) -> tuple[User, str]:
-    """Admin action: issue a new temporary password and revoke active sessions.
+    """Admin action: trigger a KC password-reset email for the user.
 
-    Returns the user and the plaintext temp password (shown once). The user must
-    change it at next login (``must_change_password``).
+    Returns the user and a message (no plaintext password — KC handles it).
     """
     user = await db.scalar(
         select(User).where(
@@ -120,16 +154,23 @@ async def reset_password(
     if user is None:
         raise NotFoundError("User not found")
 
-    temp_password = generate_temp_password()
-    user.hashed_password = hash_password(temp_password)
-    user.must_change_password = True
-    # Force re-authentication everywhere: existing refresh tokens stop working.
-    await revoke_all_for_user(db, user.id)
+    school = await db.scalar(
+        select(School).where(School.id == school_id, School.deleted_at.is_(None))
+    )
+
+    if user.keycloak_id and school:
+        from app.core.config import settings
+        await kc.send_invite_email(
+            kc_user_id=user.keycloak_id,
+            client_id=school.subdomain,
+            redirect_uri=f"{settings.FRONTEND_URL}/callback",
+        )
+
     await db.flush()
     await audit_service.record(
         db, "user.reset_password", entity_type="user", entity_id=user.id
     )
-    return user, temp_password
+    return user, "Password reset email sent via Keycloak"
 
 
 async def search_users_global(
@@ -140,10 +181,6 @@ async def search_users_global(
     is_active: bool | None = None,
     limit: int = 20,
 ) -> list[tuple[User, School | None]]:
-    """Find users across ALL schools by email/name, optionally filtered by role
-    and active status. Super-admin only — relies on the caller's RLS-bypass to
-    see every tenant's users. Returns [] if no criterion is supplied (so it never
-    dumps the entire user base)."""
     has_q = bool(q and len(q.strip()) >= 2)
     if not has_q and not role and is_active is None:
         return []
@@ -166,8 +203,6 @@ async def search_users_global(
 
 
 async def list_users(db: AsyncSession, *, school_id: uuid.UUID) -> list[User]:
-    # Filter by school explicitly: RLS scopes this for normal roles, but a super
-    # admin bypasses RLS, so without this they'd see every school's users.
     result = await db.scalars(
         select(User)
         .where(User.school_id == school_id, User.deleted_at.is_(None))
@@ -179,16 +214,23 @@ async def list_users(db: AsyncSession, *, school_id: uuid.UUID) -> list[User]:
 async def set_user_active(
     db: AsyncSession, user_id: uuid.UUID, *, active: bool, actor_id: uuid.UUID
 ) -> User:
-    """Super-admin, cross-tenant access control: revoke (deactivate) or restore a
-    user anywhere. Revoking also kills their sessions so they're logged out now."""
     if user_id == actor_id:
         raise ValidationError("You cannot change your own access")
     user = await db.scalar(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
     if user is None:
         raise NotFoundError("User not found")
     user.is_active = active
-    if not active:
-        await revoke_all_for_user(db, user.id)  # immediate logout everywhere
+    if user.keycloak_id:
+        try:
+            if not active:
+                await kc.disable_user(user.keycloak_id)
+            else:
+                await kc.enable_user(user.keycloak_id)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).warning(
+                "Failed to sync KC active state for user %s", user.keycloak_id
+            )
     await db.flush()
     await audit_service.record(
         db,
@@ -200,8 +242,6 @@ async def set_user_active(
 
 
 # ----------------------------------------------------- platform active-users view
-ONLINE_WINDOW_MINUTES = 5  # last_seen within this window counts as "online"
-
 
 @dataclass
 class ActiveUserRow:
@@ -224,18 +264,18 @@ async def list_active_users(
     is_active: bool | None = True,
     limit: int = 200,
 ) -> list[ActiveUserRow]:
-    """Cross-school user directory (super admin). Includes per-user session state
-    (currently signed in) and online status (last_seen within the window)."""
     now = datetime.now(UTC)
     online_cut = now - timedelta(minutes=ONLINE_WINDOW_MINUTES)
+    history_cut = now - timedelta(days=_SESSION_HISTORY_DAYS)
 
+    # Session subquery — count login events in the last 30 days (audit trail)
     sess = (
         select(
             Session.user_id.label("uid"),
             func.count().label("session_count"),
             func.max(Session.created_at).label("last_login"),
         )
-        .where(Session.revoked.is_(False), Session.expires_at > now)
+        .where(Session.created_at > history_cut)
         .group_by(Session.user_id)
         .subquery()
     )
@@ -257,20 +297,27 @@ async def list_active_users(
         stmt = stmt.join(Role, User.role_id == Role.id).where(Role.slug == role)
     if school_id is not None:
         stmt = stmt.where(User.school_id == school_id)
+
+    # "signed_in" = last_seen within access token lifetime (~15 min)
+    recently = now - timedelta(minutes=_ACCESS_TOKEN_LIFETIME_MINUTES)
     if signed_in is True:
-        stmt = stmt.where(sess.c.session_count.isnot(None))
+        stmt = stmt.where(User.last_seen_at >= recently)
     elif signed_in is False:
-        stmt = stmt.where(sess.c.session_count.is_(None))
+        stmt = stmt.where(
+            or_(User.last_seen_at.is_(None), User.last_seen_at < recently)
+        )
     if online_only:
         stmt = stmt.where(User.last_seen_at >= online_cut)
 
     stmt = stmt.order_by(nullslast(User.last_seen_at.desc())).limit(limit)
     rows = (await db.execute(stmt)).all()
+
+    recently_ts = now - timedelta(minutes=_ACCESS_TOKEN_LIFETIME_MINUTES)
     return [
         ActiveUserRow(
             user=user,
             school=school,
-            signed_in=scount is not None,
+            signed_in=user.last_seen_at is not None and user.last_seen_at >= recently_ts,
             session_count=scount or 0,
             last_login=last_login,
             online=user.last_seen_at is not None and user.last_seen_at >= online_cut,
@@ -282,16 +329,20 @@ async def list_active_users(
 async def active_users_summary(db: AsyncSession) -> dict:
     now = datetime.now(UTC)
     online_cut = now - timedelta(minutes=ONLINE_WINDOW_MINUTES)
+    recently = now - timedelta(minutes=_ACCESS_TOKEN_LIFETIME_MINUTES)
+
     total_active = await db.scalar(
         select(func.count())
         .select_from(User)
         .where(User.deleted_at.is_(None), User.is_active.is_(True))
     )
     signed_in = await db.scalar(
-        select(func.count(func.distinct(User.id)))
+        select(func.count())
         .select_from(User)
-        .join(Session, Session.user_id == User.id)
-        .where(User.deleted_at.is_(None), Session.revoked.is_(False), Session.expires_at > now)
+        .where(
+            User.deleted_at.is_(None),
+            User.last_seen_at >= recently,
+        )
     )
     online = await db.scalar(
         select(func.count())

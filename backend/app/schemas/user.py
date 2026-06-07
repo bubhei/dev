@@ -8,7 +8,6 @@ from pydantic import BaseModel, EmailStr, Field
 
 class UserCreate(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(default="", max_length=255)
     role_slug: str = Field(description="Role to assign, e.g. 'teacher'")
 
@@ -21,11 +20,11 @@ class UserUpdate(BaseModel):
 
 
 class PasswordResetResult(BaseModel):
-    """Returned once when an admin resets a user's password."""
+    """Returned when an admin triggers a KC password-reset email for a user."""
 
     user_id: uuid.UUID
     email: EmailStr
-    temporary_password: str
+    message: str
 
 
 class SchoolBrief(BaseModel):

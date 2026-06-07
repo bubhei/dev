@@ -1,9 +1,11 @@
 """Seed the RBAC catalog and a bootstrap super admin.
 
-Idempotent and additive: re-running adds any new permissions/roles and grants
-defaults to roles, but never removes admin customizations. Runs over the ADMIN
-(owner) connection so it can create the platform super admin (school_id NULL),
-which is exempt from tenant RLS.
+Idempotent and additive: re-running adds any new permissions/roles but never
+removes admin customizations. Runs over the ADMIN (owner) connection.
+
+The super admin user is created without a Keycloak ID (keycloak_id=None).
+On first KC login the backend links the account by email. After that, set
+SUPERADMIN_KEYCLOAK_ID in .env and re-run this seed to persist the link.
 
 Usage:  uv run python -m app.scripts.seed_rbac
 """
@@ -15,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import settings
 from app.core.permissions import PERMISSIONS, ROLES, SUPER_ADMIN, permissions_for
-from app.core.security import hash_password
 from app.models.rbac import Permission, Role, role_permissions
 from app.models.school import School
 from app.models.user import User
@@ -38,8 +39,6 @@ async def _seed_permissions(db: AsyncSession) -> dict[str, Permission]:
 async def _seed_roles(db: AsyncSession, perms: dict[str, Permission]) -> None:
     existing = {r.slug: r for r in (await db.scalars(select(Role))).all()}
 
-    # Existing (role_id, permission_id) pairs — read from the association table
-    # directly to avoid async lazy-loading of ORM relationships during seeding.
     pair_rows = await db.execute(
         select(role_permissions.c.role_id, role_permissions.c.permission_id)
     )
@@ -48,12 +47,11 @@ async def _seed_roles(db: AsyncSession, perms: dict[str, Permission]) -> None:
     for slug, name in ROLES.items():
         role = existing.get(slug)
         if role is not None:
-            continue  # keep existing template/permissions (super-admin edits persist)
+            continue
         role = Role(slug=slug, name=name, is_system=True)
         db.add(role)
         await db.flush()
         existing[slug] = role
-        # Seed default permissions only at creation; never re-apply on later runs.
         for code in permissions_for(slug):
             pid = perms[code].id
             if (role.id, pid) not in existing_pairs:
@@ -68,18 +66,26 @@ async def _seed_super_admin(db: AsyncSession) -> None:
     email = settings.SUPERADMIN_EMAIL.lower()
     existing = await db.scalar(select(User).where(User.email == email, User.school_id.is_(None)))
     if existing is not None:
-        print(f"  super admin '{email}' already exists")
+        # If SUPERADMIN_KEYCLOAK_ID is configured, link the KC account.
+        kc_id = getattr(settings, "SUPERADMIN_KEYCLOAK_ID", "") or ""
+        if kc_id and existing.keycloak_id != kc_id:
+            existing.keycloak_id = kc_id
+            print(f"  linked super admin '{email}' to KC user {kc_id}")
+        else:
+            print(f"  super admin '{email}' already exists")
         return
+
+    kc_id = getattr(settings, "SUPERADMIN_KEYCLOAK_ID", "") or None
     db.add(
         User(
             school_id=None,
             role_id=super_role.id,
             email=email,
-            hashed_password=hash_password(settings.SUPERADMIN_PASSWORD),
             full_name="Platform Super Admin",
+            keycloak_id=kc_id,  # None until linked in Keycloak
         )
     )
-    print(f"  created super admin '{email}'")
+    print(f"  created super admin '{email}' (keycloak_id={'set' if kc_id else 'pending KC setup'})")
 
 
 async def seed() -> None:
@@ -90,7 +96,6 @@ async def seed() -> None:
         perms = await _seed_permissions(db)
         await _seed_roles(db, perms)
         await _seed_super_admin(db)
-        # Give every existing school its own editable role copies (idempotent).
         schools = await db.scalars(select(School).where(School.deleted_at.is_(None)))
         for school in schools:
             await rbac_service.seed_school_roles(db, school.id)

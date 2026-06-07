@@ -5,12 +5,10 @@ import { useNavigate } from "react-router-dom";
 
 import { errorMessage } from "@/lib/api";
 import { changePassword } from "@/lib/endpoints";
-import { useAuth } from "@/stores/auth";
 
 export default function ChangePassword() {
   const navigate = useNavigate();
-  const user = useAuth((s) => s.user);
-  const forced = user?.must_change_password ?? false;
+  const forced = false; // KC required-actions handle forced password change
 
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
