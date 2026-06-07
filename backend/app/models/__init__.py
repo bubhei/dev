@@ -22,12 +22,11 @@ from app.models.notification import (
     NotificationTrigger,
     SmsBatch,
 )
-from app.models.password_reset import PasswordResetToken
 from app.models.payment import Payment, PaymentMethod, PaymentStatus
 from app.models.plan import Plan
 from app.models.rbac import Permission, Role, role_permissions
 from app.models.report import Report, ReportFormat, ReportStatus, ReportType
-from app.models.school import School, SchoolStatus
+from app.models.school import School, SchoolLevel, SchoolStatus
 from app.models.session import Session
 from app.models.student import Gender, Student, StudentStatus
 from app.models.subscription import Subscription, SubscriptionStatus
@@ -59,7 +58,6 @@ __all__ = [
     "NotificationStatus",
     "NotificationTrigger",
     "SmsBatch",
-    "PasswordResetToken",
     "Payment",
     "PaymentMethod",
     "PaymentStatus",
@@ -74,6 +72,7 @@ __all__ = [
     "ReportStatus",
     "ReportType",
     "School",
+    "SchoolLevel",
     "SchoolStatus",
     "Session",
     "Gender",

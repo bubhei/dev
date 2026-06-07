@@ -9,14 +9,17 @@ from app.api.v1.routers import (
     audit,
     auth,
     billing,
+    branding,
     devices,
     gateway,
     guardians,
     health,
     notifications,
+    onboarding,
     reports,
     role_templates,
     roles,
+    school_levels,
     schools,
     students,
     users,
@@ -26,6 +29,9 @@ from app.api.v1.routers import (
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(auth.router)
+api_router.include_router(branding.router)
+api_router.include_router(onboarding.router)
+api_router.include_router(school_levels.router)
 api_router.include_router(schools.router)
 api_router.include_router(users.router)
 api_router.include_router(roles.router)

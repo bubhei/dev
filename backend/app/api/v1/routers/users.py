@@ -72,7 +72,5 @@ async def update_user(
 )
 async def reset_password(user_id: uuid.UUID, db: DbSession) -> PasswordResetResult:
     school_id = _require_tenant()
-    user, temp_password = await user_service.reset_password(db, user_id, school_id=school_id)
-    return PasswordResetResult(
-        user_id=user.id, email=user.email, temporary_password=temp_password
-    )
+    user, message = await user_service.reset_password(db, user_id, school_id=school_id)
+    return PasswordResetResult(user_id=user.id, email=user.email, message=message)

@@ -1,10 +1,3 @@
-export interface TokenPair {
-  access_token: string;
-  refresh_token: string;
-  token_type: string;
-  expires_in: number;
-}
-
 export interface User {
   id: string;
   email: string;
@@ -12,15 +5,19 @@ export interface User {
   school_id: string | null;
   role: string;
   permissions: string[];
-  totp_enabled: boolean;
   is_active: boolean;
-  must_change_password: boolean;
 }
 
-export interface PasswordResetResult {
-  user_id: string;
-  email: string;
-  temporary_password: string;
+export interface Branding {
+  name: string;
+  subdomain: string;
+  logo_url: string | null;
+  favicon_url: string | null;
+  primary_color: string;
+  secondary_color: string;
+  tagline: string | null;
+  support_email: string | null;
+  keycloak_client_id: string;
 }
 
 export interface Page<T> {
@@ -41,12 +38,26 @@ export interface Role {
   slug: string;
   name: string;
   is_system: boolean;
-  school_id: string | null; // null => global system template
+  school_id: string | null;
   permissions: string[];
 }
 
-// ---------------------------------------------------------------- schools (tenants)
+// ---------------------------------------------------------------- school levels
+export interface SchoolLevel {
+  id: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+}
+
+// ---------------------------------------------------------------- schools (tenants/clients)
 export type SchoolStatus = "active" | "inactive" | "suspended";
+export type OnboardingStep =
+  | "created"
+  | "profile_complete"
+  | "subscribed"
+  | "devices_assigned"
+  | "active";
 
 export interface School {
   id: string;
@@ -54,6 +65,22 @@ export interface School {
   subdomain: string;
   status: SchoolStatus;
   timezone: string;
+  logo_url: string | null;
+  favicon_url: string | null;
+  primary_color: string;
+  secondary_color: string;
+  tagline: string | null;
+  support_email: string | null;
+  support_phone: string | null;
+  website: string | null;
+  address: string | null;
+  country: string;
+  currency: string;
+  onboarding_step: OnboardingStep;
+  onboarded_at: string | null;
+  keycloak_client_id: string | null;
+  level_id: string | null;
+  level: SchoolLevel | null;
 }
 
 export interface SchoolBrief {
@@ -62,7 +89,6 @@ export interface SchoolBrief {
   subdomain: string;
 }
 
-/** A user matched by the platform-wide super-admin search, with their school. */
 export interface UserSearchResult {
   id: string;
   email: string;
@@ -72,7 +98,6 @@ export interface UserSearchResult {
   school: SchoolBrief | null;
 }
 
-/** A row in the platform-wide active-users directory. */
 export interface ActiveUser {
   id: string;
   email: string;
@@ -230,16 +255,13 @@ export interface Guardian {
   preferred_method: "sms" | "email" | "both";
 }
 
-/** The student<->guardian link row (carries primary flag + notification order). */
 export interface StudentGuardian {
   id: string;
   student_id: string;
   guardian_id: string;
   is_primary: boolean;
   priority: number;
-  /** Admin comp / manual override (no expiry). */
   notify_enabled: boolean;
-  /** Paid coverage end date (ISO), or null. Active while >= today. */
   notify_until: string | null;
 }
 
@@ -257,12 +279,7 @@ export interface Plan {
   is_active: boolean;
 }
 
-export type SubscriptionStatus =
-  | "pending"
-  | "active"
-  | "expired"
-  | "suspended"
-  | "cancelled";
+export type SubscriptionStatus = "pending" | "active" | "expired" | "suspended" | "cancelled";
 
 export interface Subscription {
   id: string;
@@ -285,6 +302,12 @@ export interface Payment {
   mpesa_receipt: string | null;
   failure_reason: string | null;
   created_at: string;
+}
+
+export interface PasswordResetResult {
+  user_id: string;
+  email: string;
+  message: string;
 }
 
 export interface ApiError {

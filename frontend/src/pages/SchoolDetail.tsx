@@ -133,7 +133,7 @@ export default function SchoolDetail() {
   const resetMut = useMutation({
     mutationFn: (userId: string) => resetUserPassword(school!.subdomain, userId),
     onSuccess: (r) => {
-      setResetResult({ email: r.email, password: r.temporary_password });
+      setResetResult({ email: r.email, password: r.message });
       setCopied(false);
       setError(null);
     },
@@ -433,23 +433,16 @@ export default function SchoolDetail() {
                       )}
                     </select>
                   </td>
-                  <td className="text-slate-500">{u.totp_enabled ? "On" : "Off"}</td>
                   <td>
-                    {u.must_change_password ? (
-                      <span className="badge bg-amber-50 text-amber-700 ring-amber-100">
-                        must reset
-                      </span>
-                    ) : (
-                      <span
-                        className={`badge ${
-                          u.is_active
-                            ? "bg-emerald-50 text-emerald-700 ring-emerald-100"
-                            : "bg-slate-100 text-slate-500 ring-slate-200"
-                        }`}
-                      >
-                        {u.is_active ? "active" : "inactive"}
-                      </span>
-                    )}
+                    <span
+                      className={`badge ${
+                        u.is_active
+                          ? "bg-emerald-50 text-emerald-700 ring-emerald-100"
+                          : "bg-slate-100 text-slate-500 ring-slate-200"
+                      }`}
+                    >
+                      {u.is_active ? "active" : "inactive"}
+                    </span>
                   </td>
                   <td>
                     <div className="flex items-center justify-end gap-2">

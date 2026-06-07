@@ -25,6 +25,7 @@ import type {
   ReportFormat,
   ReportType,
   School,
+  SchoolLevel,
   Student,
   UserSearchResult,
   StudentGuardian,
@@ -49,7 +50,7 @@ export async function login(params: LoginParams): Promise<User> {
     password: params.password,
     totp_code: params.totp_code || undefined,
   });
-  useAuth.getState().setTokens(data.access_token, data.refresh_token);
+  useAuth.getState().setTokens(data.access_token, data.refresh_token, data.id_token ?? "");
   const me = await api.get<User>("/auth/me");
   useAuth.getState().setUser(me.data);
   return me.data;
@@ -183,6 +184,32 @@ export async function requestGuardianNotifyPayment(
     `/students/${studentId}/guardians/${guardianId}/request-notify-payment`,
   );
   return data;
+}
+
+// ---------------------------------------------------------------- school levels (platform / super admin manages; all authenticated users read)
+export async function listSchoolLevels(): Promise<SchoolLevel[]> {
+  const { data } = await api.get<SchoolLevel[]>("/school-levels");
+  return data;
+}
+
+export async function createSchoolLevel(payload: {
+  name: string;
+  description?: string | null;
+}): Promise<SchoolLevel> {
+  const { data } = await api.post<SchoolLevel>("/school-levels", payload);
+  return data;
+}
+
+export async function updateSchoolLevel(
+  id: string,
+  payload: { name?: string; description?: string | null; is_active?: boolean },
+): Promise<SchoolLevel> {
+  const { data } = await api.patch<SchoolLevel>(`/school-levels/${id}`, payload);
+  return data;
+}
+
+export async function deleteSchoolLevel(id: string): Promise<void> {
+  await api.delete(`/school-levels/${id}`);
 }
 
 // ---------------------------------------------------------------- schools (platform / super admin)
