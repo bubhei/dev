@@ -13,14 +13,11 @@ import {
   UserCheck,
   UserRound,
   UserX,
-  X,
 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { errorMessage } from "@/lib/api";
 import {
-  createSchool,
   listSchools,
   listSchoolUsers,
   resetUserPassword,
@@ -50,16 +47,10 @@ const ROLE_LABELS: Record<string, string> = Object.fromEntries(
 );
 
 export default function Schools() {
-  const qc = useQueryClient();
   const navigate = useNavigate();
   const user = useAuth((s) => s.user);
   const isSuperAdmin = user?.role === "super_admin";
 
-  const [showForm, setShowForm] = useState(false);
-  const [name, setName] = useState("");
-  const [subdomain, setSubdomain] = useState("");
-  const [timezone, setTimezone] = useState("Africa/Nairobi");
-  const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   function toggleExpand(schoolId: string) {
@@ -100,15 +91,6 @@ export default function Schools() {
     enabled: isSuperAdmin && searchActive,
   });
 
-  const create = useMutation({
-    mutationFn: () => createSchool({ name, subdomain, timezone }),
-    onSuccess: (school) => {
-      qc.invalidateQueries({ queryKey: ["schools"] });
-      // Jump straight into the new school to add its first admin.
-      navigate(`/schools/${school.id}`);
-    },
-    onError: (e) => setError(errorMessage(e, "Could not create school")),
-  });
 
   if (!isSuperAdmin) {
     return (
@@ -123,64 +105,14 @@ export default function Schools() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="page-title">Schools</h1>
-          <p className="page-subtitle">Create and manage tenant schools on the platform.</p>
+          <h1 className="page-title">Clients</h1>
+          <p className="page-subtitle">Manage all onboarded client schools on the platform.</p>
         </div>
-        <button className="btn-primary" onClick={() => setShowForm((v) => !v)}>
-          {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-          {showForm ? "Cancel" : "Add school"}
+        <button className="btn-primary gap-2" onClick={() => navigate("/onboarding/new")}>
+          <Plus className="h-4 w-4" />
+          Add client
         </button>
       </div>
-
-      {showForm && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            create.mutate();
-          }}
-          className="card animate-fade-in grid grid-cols-1 gap-4 p-5 sm:grid-cols-3"
-        >
-          <div>
-            <label className="label">School name</label>
-            <input
-              className="input"
-              placeholder="Greenfield Academy"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label className="label">Subdomain</label>
-            <input
-              className="input"
-              placeholder="greenfield"
-              value={subdomain}
-              onChange={(e) => setSubdomain(e.target.value.toLowerCase())}
-              required
-            />
-            <p className="mt-1 text-xs text-slate-400">Lowercase letters, numbers, hyphens.</p>
-          </div>
-          <div>
-            <label className="label">Timezone</label>
-            <input
-              className="input"
-              value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-            />
-          </div>
-          {error && (
-            <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-inset ring-red-100 sm:col-span-3">
-              {error}
-            </div>
-          )}
-          <div className="sm:col-span-3">
-            <button className="btn-primary" disabled={create.isPending}>
-              {create.isPending ? "Creating…" : "Create school"}
-            </button>
-          </div>
-        </form>
-      )}
 
       {/* Find a user across all schools */}
       <div className="card p-5">
@@ -368,7 +300,7 @@ function SchoolUsersPanel({ school }: { school: School }) {
   const resetMut = useMutation({
     mutationFn: (userId: string) => resetUserPassword(school.subdomain, userId),
     onSuccess: (r) => {
-      setResetResult({ email: r.email, password: r.temporary_password });
+      setResetResult({ email: r.email, password: r.message });
       setCopied(false);
     },
   });
